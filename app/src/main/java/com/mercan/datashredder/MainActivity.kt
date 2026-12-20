@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
             val selectedPresetPasses = customMethodSelection.flatMap { METHODS[it].passes }
             val customPasses = (selectedPresetPasses + buildList {
                 if (customZero) add(DataPattern.ZERO)
-                if (customOne) add(DataPattern.ONESS)
+                if (customOne) add(DataPattern.ONES)
                 if (custom55) add(DataPattern.ALT55)
                 if (customAA) add(DataPattern.ALTA_A)
                 if (customRandom) add(DataPattern.RANDOM)
