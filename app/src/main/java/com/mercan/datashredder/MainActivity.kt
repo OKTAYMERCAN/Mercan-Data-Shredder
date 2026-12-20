@@ -95,14 +95,16 @@ class MainActivity : ComponentActivity() {
             var custom55 by remember { mutableStateOf(false) }
             var customAA by remember { mutableStateOf(false) }
             var repeats by remember { mutableIntStateOf(1) }
+            val customMethodSelection = remember { mutableStateListOf<Int>() }
             val method = METHODS[methodIndex]
-            val customPasses = buildList {
+            val selectedPresetPasses = customMethodSelection.flatMap { METHODS[it].passes }
+            val customPasses = (selectedPresetPasses + buildList {
                 if (customZero) add(DataPattern.ZERO)
                 if (customOne) add(DataPattern.ONES)
                 if (custom55) add(DataPattern.ALT55)
                 if (customAA) add(DataPattern.ALTA_A)
                 if (customRandom) add(DataPattern.RANDOM)
-            }.ifEmpty { listOf(DataPattern.RANDOM) }.let { list -> List(repeats) { list }.flatten() }
+            }).ifEmpty { listOf(DataPattern.RANDOM) }.let { list -> List(repeats) { list }.flatten() }
 
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF65D6AD), secondary = Color(0xFF80CBC4), background = Color(0xFF101416), surface = Color(0xFF1B2326))) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -147,7 +149,18 @@ class MainActivity : ComponentActivity() {
                                 Text("Özel yöntem oluştur", color = MaterialTheme.colorScheme.primary)
                             }
                             if (customMode) {
-                                Text("Tekrar sırasına göre desenler", style = MaterialTheme.typography.titleSmall)
+                                Text("Birleştirilecek hazır yöntemler", style = MaterialTheme.typography.titleSmall)
+                                METHODS.forEachIndexed { index, preset ->
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = customMethodSelection.contains(index),
+                                            onCheckedChange = { checked -> if (checked && !customMethodSelection.contains(index)) customMethodSelection.add(index) else if (!checked) customMethodSelection.remove(index) },
+                                            enabled = !running
+                                        )
+                                        Text(preset.name, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                Text("Ek desenler (seçilen yöntemlerin sonuna eklenir)", style = MaterialTheme.typography.titleSmall)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customZero, { customZero = it }, enabled = !running); Text("Sıfır") }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customOne, { customOne = it }, enabled = !running); Text("Bir") }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customRandom, { customRandom = it }, enabled = !running); Text("Rastgele") }
@@ -261,7 +274,7 @@ class MainActivity : ComponentActivity() {
                         fd.use { descriptor ->
                             FileOutputStream(descriptor.fileDescriptor).use { out ->
                                 out.channel.position(0)
-                                val bytes = writePass(out, thisSize, pattern) { delta ->
+                                writePass(out, thisSize, pattern) { delta ->
                                     totalWritten += delta
                                     publish(totalWritten, expected, start)
                                 }
