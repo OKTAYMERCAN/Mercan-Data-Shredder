@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
             descriptor.use { fd ->
                 FileOutputStream(fd.fileDescriptor).use { out ->
                     out.channel.position(0)
-                    total += writePass(out, size, pattern) { delta ->
+                    writePass(out, size, pattern) { delta ->
                         total += delta
                         publish(total, expected, start)
                     }
@@ -253,6 +253,7 @@ class MainActivity : ComponentActivity() {
                 if (thisSize < 8L * 1024 * 1024) break
                 val file = root.createFile("application/octet-stream", ".mercan_shred_${System.currentTimeMillis()}_${created.size}.tmp") ?: break
                 created.add(file)
+                filled += thisSize
                 try {
                     passes.forEach { pattern ->
                         currentCoroutineContext().ensureActive()
@@ -264,7 +265,6 @@ class MainActivity : ComponentActivity() {
                                     totalWritten += delta
                                     publish(totalWritten, expected, start)
                                 }
-                                filled = max(filled, bytes)
                                 out.fd.sync()
                             }
                         }
@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
             }
             require(created.isNotEmpty()) { "Güvenli boşluk sınırına ulaşmadan geçici dosya oluşturulamadı." }
             val deleted = created.count { it.delete() }
-            return "Tamamlandı: yaklaşık ${filled * created.size / 1048576} MB geçici alan ${passes.size} geçişle yazıldı; ${deleted}/${created.size} geçici dosya silindi. Kalan silinmeyen dosyaları klasörde kontrol edin."
+            return if (deleted == created.size) "Tamamlandı: yaklaşık ${filled / 1048576} MB geçici alan ${passes.size} geçişle yazıldı ve geçici dosyalar silindi." else "Yazma bitti ancak ${created.size - deleted} geçici dosya silinemedi; klasörden elle kontrol edin."
         } catch (e: CancellationException) {
             throw e
         } finally {
@@ -286,7 +286,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun writePass(out: FileOutputStream, size: Long, pattern: DataPattern, onProgress: (Long) -> Unit): Long {
+    private suspend fun writePass(out: FileOutputStream, size: Long, pattern: DataPattern, onProgress: suspend (Long) -> Unit): Long {
         val buffer = ByteArray(1024 * 1024)
         val random = SecureRandom()
         var offset = 0L
