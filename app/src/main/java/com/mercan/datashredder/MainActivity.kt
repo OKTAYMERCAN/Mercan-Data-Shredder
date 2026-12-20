@@ -42,11 +42,11 @@ private val METHODS = listOf(
     EraseMethod("NIST SP 800-88 Clear (1 pass)", listOf(DataPattern.ZERO), "Logical overwrite example for Clear. NIST does not prescribe one universal byte pattern."),
     EraseMethod("DoD 5220.22-M legacy (3 pass)", listOf(DataPattern.RANDOM, DataPattern.ZERO, DataPattern.RANDOM), "Legacy overwrite convention; not a modern flash sanitization guarantee."),
     EraseMethod("HMG IS5 Enhanced-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.RANDOM, DataPattern.ZERO), "Software overwrite sequence; device-specific guidance may differ."),
-    EraseMethod("AFSSI 5020-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "Legacy magnetic-media overwrite convention."),
-    EraseMethod("NAVSO P-5239-26-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "Legacy overwrite convention."),
-    EraseMethod("BSI VSITR (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "German BSI-associated legacy overwrite pattern; not a flash purge."),
-    EraseMethod("RCMP TSSIT OPS-II-style (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "Legacy overwrite convention."),
-    EraseMethod("Bruce Schneier (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONE) + List(5) { DataPattern.RANDOM }, "Two fixed-pattern passes followed by five random passes."),
+    EraseMethod("AFSSI 5020-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.ONES, DataPattern.RANDOM), "Legacy magnetic-media overwrite convention."),
+    EraseMethod("NAVSO P-5239-26-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.ONES, DataPattern.RANDOM), "Legacy overwrite convention."),
+    EraseMethod("BSI VSITR (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONES, DataPattern.ZERO, DataPattern.ONES, DataPattern.ZERO, DataPattern.ONES, DataPattern.RANDOM), "German BSI-associated legacy overwrite pattern; not a flash purge."),
+    EraseMethod("RCMP TSSIT OPS-II-style (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONES, DataPattern.ZERO, DataPattern.ONES, DataPattern.ZERO, DataPattern.ONES, DataPattern.RANDOM), "Legacy overwrite convention."),
+    EraseMethod("Bruce Schneier (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONES) + List(5) { DataPattern.RANDOM }, "Two fixed-pattern passes followed by five random passes."),
     EraseMethod("Gutmann-inspired (35 pass)", (0 until 35).map { i -> when { i < 4 || i >= 31 -> DataPattern.RANDOM; i % 3 == 0 -> DataPattern.ALT55; i % 3 == 1 -> DataPattern.ALTA_A; else -> DataPattern.RANDOM } }, "35-pass inspired sequence, not the canonical encoding-specific Gutmann algorithm; generally unnecessary for flash."),
     EraseMethod("Single random pass", listOf(DataPattern.RANDOM), "Fast logical overwrite; does not bypass wear-leveling.")
 )
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
             val selectedPresetPasses = customMethodSelection.flatMap { METHODS[it].passes }
             val customPasses = (selectedPresetPasses + buildList {
                 if (customZero) add(DataPattern.ZERO)
-                if (customOne) add(DataPattern.ONES)
+                if (customOne) add(DataPattern.ONESS)
                 if (custom55) add(DataPattern.ALT55)
                 if (customAA) add(DataPattern.ALTA_A)
                 if (customRandom) add(DataPattern.RANDOM)
