@@ -86,7 +86,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val prefs = remember { getSharedPreferences("mercan_settings", MODE_PRIVATE) }
+            var themeChoice by remember { mutableStateOf(prefs.getString("theme", "dark") ?: "dark") }
+            var rootMode by remember { mutableStateOf(prefs.getBoolean("root_mode", false)) }
+            var rootStatus by remember { mutableStateOf("Henüz kontrol edilmedi.") }
+            var settingsOpen by remember { mutableStateOf(false) }
             var target by remember { mutableStateOf(TargetMode.FILE) }
+            LaunchedEffect(themeChoice) { prefs.edit().putString("theme", themeChoice).apply() }
+            LaunchedEffect(rootMode) { prefs.edit().putBoolean("root_mode", rootMode).apply() }
             var methodIndex by remember { mutableIntStateOf(1) }
             var customMode by remember { mutableStateOf(false) }
             var customZero by remember { mutableStateOf(true) }
@@ -106,9 +113,19 @@ class MainActivity : ComponentActivity() {
                 if (customRandom) add(DataPattern.RANDOM)
             }).ifEmpty { listOf(DataPattern.RANDOM) }.let { list -> List(repeats) { list }.flatten() }
 
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF65D6AD), secondary = Color(0xFF80CBC4), background = Color(0xFF101416), surface = Color(0xFF1B2326))) {
+            val appColors = when (themeChoice) {
+                "light" -> lightColorScheme(primary = Color(0xFF087F65), secondary = Color(0xFF00695C), background = Color(0xFFF3F7F6), surface = Color.White)
+                "oled" -> darkColorScheme(primary = Color(0xFF70E0B5), secondary = Color(0xFF80CBC4), background = Color.Black, surface = Color(0xFF080B0A))
+                else -> darkColorScheme(primary = Color(0xFF65D6AD), secondary = Color(0xFF80CBC4), background = Color(0xFF101416), surface = Color(0xFF1B2326))
+            }
+            MaterialTheme(colorScheme = appColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FilterChip(selected = !settingsOpen, onClick = { settingsOpen = false }, label = { Text("Ana sayfa") })
+                            FilterChip(selected = settingsOpen, onClick = { settingsOpen = true }, label = { Text("Ayarlar") })
+                        }
+                        if (!settingsOpen) {
                         Text("MERCAN", color = MaterialTheme.colorScheme.primary)
                         Text("Data Shredder", style = MaterialTheme.typography.headlineLarge)
                         Text("Dosya ve boş alan için kontrollü üzerine yazma", color = Color.LightGray)
@@ -212,6 +229,73 @@ class MainActivity : ComponentActivity() {
 
                         Text("ÖNEMLİ: Boş alan temizleme yalnızca seçtiğiniz klasörün bulunduğu dahili paylaşımlı depolama alanında geçici dosyalarla çalışır. Sistem kararlılığı için en az 512 MB veya toplam kapasitenin %5'i (hangisi büyükse) boş bırakılır. Android uygulamaları tüm fiziksel flash bloklarına erişemez. Wear-leveling, over-provisioning ve TRIM nedeniyle hiçbir yazılım tabanlı dosya üzerine yazma işlemi fiziksel silme garantisi vermez.", color = Color(0xFFFFCC80), style = MaterialTheme.typography.bodySmall)
                         Text("NIST SP 800-88, NASA ve diğer kurumların medya sanitizasyon yönergeleri tek bir evrensel çok geçişli byte dizisi değildir. Gutmann yöntemi ise eski manyetik disk kodlamaları için tasarlanmıştır; modern flash depolamada 35 geçiş genellikle ek güvence sağlamaz.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                        } else {
+                            Text("AYARLAR", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                            Card {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Görünüm", style = MaterialTheme.typography.titleLarge)
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        RadioButton(selected = themeChoice == "light", onClick = { themeChoice = "light" })
+                                        Text("Açık")
+                                    }
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        RadioButton(selected = themeChoice == "dark", onClick = { themeChoice = "dark" })
+                                        Text("Koyu")
+                                    }
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        RadioButton(selected = themeChoice == "oled", onClick = { themeChoice = "oled" })
+                                        Column {
+                                            Text("OLED siyah")
+                                            Text("Gerçek siyah arka plan; OLED ekranlarda koyu piksel kullanımı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Root modu (deneysel)", style = MaterialTheme.typography.titleLarge)
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Root erişimini kontrol et")
+                                            Text("Açıldığında yalnızca root erişimi denetlenir; depolama bölümlerine yazma veya sanitize komutu çalıştırılmaz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(checked = rootMode, onCheckedChange = { rootMode = it })
+                                    }
+                                    Button(onClick = {
+                                        if (!rootMode) {
+                                            rootStatus = "Önce root modunu etkinleştirin."
+                                        } else {
+                                            rootStatus = "Kontrol ediliyor…"
+                                            lifecycleScope.launch(Dispatchers.IO) {
+                                                val result = try {
+                                                    val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+                                                    val output = process.inputStream.bufferedReader().use { it.readText() }
+                                                    val code = process.waitFor()
+                                                    if (code == 0 && output.contains("uid=0")) "Root erişimi doğrulandı (uid=0). Bu sürüm root üzerinden sanitize komutu çalıştırmaz."
+                                                    else "Root erişimi doğrulanamadı veya izin verilmedi."
+                                                } catch (e: Exception) {
+                                                    "su aracı bulunamadı ya da root isteği reddedildi."
+                                                }
+                                                withContext(Dispatchers.Main) { rootStatus = result }
+                                            }
+                                        }
+                                    }, enabled = rootMode) { Text("Root erişimini kontrol et") }
+                                    Text(rootStatus, style = MaterialTheme.typography.bodySmall)
+                                    Text("Root olmak wear-leveling'i kapatmaz. Root, uygulamanın erişim sınırlarını genişletebilir; ancak UFS/eMMC denetleyicisinin gizli bloklarına erişim veya fiziksel hücre silme garantisi vermez. Gerçek Purge için cihaz/denetleyici destekli sanitize ya da doğrulanmış kriptografik silme gerekir.", color = Color(0xFFFFB86B), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Card {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Silme güvenliği", style = MaterialTheme.typography.titleLarge)
+                                    Text("• İşlemden önce yedek alın. Yanlış dosya seçimi geri döndürülemez veri kaybına yol açabilir.")
+                                    Text("• Çoklu geçişler flash bellekte daha fazla yazma ve aşınma oluşturabilir; daha fazla geçiş otomatik olarak daha güvenli değildir.")
+                                    Text("• Dosya üzerine yazma, bulut yedeklerini, uygulama özel alanlarını, mesaj veritabanlarını veya diğer kullanıcı profillerini kapsamaz.")
+                                    Text("• Cihazı elden çıkarırken üreticinin fabrika sıfırlama ve hesap kaldırma prosedürünü izleyin; şifreleme ve anahtar silme durumunu kontrol edin.")
+                                    Text("• İşlem raporu ve doğrulama özelliği bu sürümde henüz bulunmuyor.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text("Mercan Data Shredder • 1.2.0", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
