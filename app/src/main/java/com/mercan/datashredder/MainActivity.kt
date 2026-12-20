@@ -1,5 +1,6 @@
 package com.mercan.datashredder
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -304,6 +305,30 @@ class MainActivity : ComponentActivity() {
                                     Text("• Dosya üzerine yazma, bulut yedeklerini, uygulama özel alanlarını, mesaj veritabanlarını veya diğer kullanıcı profillerini kapsamaz.")
                                     Text("• Cihazı elden çıkarırken üreticinin fabrika sıfırlama ve hesap kaldırma prosedürünü izleyin; şifreleme ve anahtar silme durumunu kontrol edin.")
                                     Text("• İşlem raporu ve doğrulama özelliği bu sürümde henüz bulunmuyor.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Card {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(tx("Hakkında", "About"), style = MaterialTheme.typography.titleLarge)
+                                    Text("Mercan Data Shredder", style = MaterialTheme.typography.titleMedium)
+                                    Text(tx("Geliştirici: Oktay Mercan", "Developer: Oktay Mercan"))
+                                    Text(tx("Sürüm: 1.0", "Version: 1.0"))
+                                    Text(tx("Lisans: GNU General Public License v3.0 (GPL-3.0). Bu yazılım herhangi bir garanti olmaksızın sunulur. Lisansın tam metni için aşağıdaki bağlantıyı açın.", "License: GNU General Public License v3.0 (GPL-3.0). This software is provided without warranty. Open the link below for the full license text."), style = MaterialTheme.typography.bodySmall)
+                                    Text(tx("Üçüncü taraf bileşenler ve atıflar", "Third-party components and attributions"), style = MaterialTheme.typography.titleSmall)
+                                    Text("• AndroidX Jetpack: Activity Compose, Compose UI, Material 3, Material Icons Extended, Lifecycle Runtime KTX, DocumentFile — Apache License 2.0.")
+                                    Text("• Kotlin / Kotlin Standard Library — Apache License 2.0.")
+                                    Text("• Android Gradle Plugin 8.7.3 and Kotlin Gradle plugins 2.0.21 are build-time tools; they are not embedded as app features. Apache License 2.0.")
+                                    Text(tx("Uygulamanın silme algoritması ve işlem akışı bu proje kapsamında yazılmıştır; yukarıdaki kütüphaneler platform ve arayüz altyapısı sağlar.", "The erasure routines and application workflow are implemented in this project; the libraries above provide platform and UI infrastructure."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(onClick = {
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/OKTAYMERCAN/Mercan-Data-Shredder")))
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(tx("GitHub deposunu aç", "Open GitHub repository"))
+                                    }
+                                    OutlinedButton(onClick = {
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/OKTAYMERCAN/Mercan-Data-Shredder/blob/main/LICENSE")))
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(tx("GPL-3.0 lisans metnini görüntüle", "View GPL-3.0 license"))
+                                    }
                                 }
                             }
                             Text("Mercan Data Shredder • 1.0", color = MaterialTheme.colorScheme.onSurfaceVariant)
