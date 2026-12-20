@@ -2,6 +2,8 @@ package com.mercan.datashredder
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,114 +15,299 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileOutputStream
+import java.io.IOException
 import java.security.SecureRandom
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.min
 
-private enum class PassMode(val label: String, val passes: Int) {
-    ZERO("Zero Fill (1 pass)", 1), ONE("One Fill (1 pass)", 1),
-    RANDOM("Random Data (1 pass)", 1), THREE("3-pass (Random / Zero / Random)", 3),
-    SEVEN("7-pass (alternating)", 7)
+private enum class DataPattern(val label: String, val byteValue: Int?) {
+    ZERO("Zero (0x00)", 0x00), ONES("One (0xFF)", 0xFF), ALT55("Alternating 0x55", 0x55),
+    ALTA_A("Alternating 0xAA", 0xAA), RANDOM("Cryptographically random", null)
 }
+
+private data class EraseMethod(val name: String, val passes: List<DataPattern>, val note: String)
+
+private val METHODS = listOf(
+    EraseMethod("NIST SP 800-88 Clear (1 pass)", listOf(DataPattern.ZERO), "Logical overwrite example for Clear. NIST does not prescribe one universal byte pattern."),
+    EraseMethod("DoD 5220.22-M legacy (3 pass)", listOf(DataPattern.RANDOM, DataPattern.ZERO, DataPattern.RANDOM), "Legacy overwrite convention; not a modern flash sanitization guarantee."),
+    EraseMethod("HMG IS5 Enhanced-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.RANDOM, DataPattern.ZERO), "Software overwrite sequence; device-specific guidance may differ."),
+    EraseMethod("AFSSI 5020-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "Legacy magnetic-media overwrite convention."),
+    EraseMethod("NAVSO P-5239-26-style (3 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "Legacy overwrite convention."),
+    EraseMethod("BSI VSITR (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "German BSI-associated legacy overwrite pattern; not a flash purge."),
+    EraseMethod("RCMP TSSIT OPS-II-style (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.ZERO, DataPattern.ONE, DataPattern.RANDOM), "Legacy overwrite convention."),
+    EraseMethod("Bruce Schneier (7 pass)", listOf(DataPattern.ZERO, DataPattern.ONE) + List(5) { DataPattern.RANDOM }, "Two fixed-pattern passes followed by five random passes."),
+    EraseMethod("Gutmann-inspired (35 pass)", (0 until 35).map { i -> when { i < 4 || i >= 31 -> DataPattern.RANDOM; i % 3 == 0 -> DataPattern.ALT55; i % 3 == 1 -> DataPattern.ALTA_A; else -> DataPattern.RANDOM } }, "35-pass inspired sequence, not the canonical encoding-specific Gutmann algorithm; generally unnecessary for flash."),
+    EraseMethod("Single random pass", listOf(DataPattern.RANDOM), "Fast logical overwrite; does not bypass wear-leveling.")
+)
+
+private enum class TargetMode { FILE, FREE_SPACE }
 
 class MainActivity : ComponentActivity() {
     private var selectedUri by mutableStateOf<Uri?>(null)
-    private var selectedName by mutableStateOf("No file selected")
+    private var selectedName by mutableStateOf("Dosya seçilmedi")
+    private var treeUri by mutableStateOf<Uri?>(null)
+    private var treeName by mutableStateOf("Klasör seçilmedi")
     private var running by mutableStateOf(false)
     private var progress by mutableFloatStateOf(0f)
-    private var status by mutableStateOf("Choose a file to begin.")
+    private var status by mutableStateOf("Başlamak için hedef seçin.")
     private var detail by mutableStateOf("")
     private var elapsed by mutableLongStateOf(0L)
     private var written by mutableLongStateOf(0L)
     private var speed by mutableStateOf("0 MB/s")
     private var job: Job? = null
-    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { selectedUri = uri; selectedName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected file"; status = "File selected. Back up data first." }
+
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            selectedName = uri.lastPathSegment?.substringAfterLast('/') ?: "Seçilen dosya"
+            status = "Dosya seçildi. Devam etmeden önce yedek alın."
+        }
+    }
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            treeUri = uri
+            treeName = DocumentFile.fromTreeUri(this, uri)?.name ?: "Seçilen klasör"
+            status = "Klasör seçildi. Yalnızca bu klasör altında geçici dosyalar oluşturulacak."
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            var mode by remember { mutableStateOf(PassMode.RANDOM) }
+            var target by remember { mutableStateOf(TargetMode.FILE) }
+            var methodIndex by remember { mutableIntStateOf(1) }
+            var customMode by remember { mutableStateOf(false) }
+            var customZero by remember { mutableStateOf(true) }
+            var customOne by remember { mutableStateOf(false) }
+            var customRandom by remember { mutableStateOf(true) }
+            var custom55 by remember { mutableStateOf(false) }
+            var customAA by remember { mutableStateOf(false) }
+            var repeats by remember { mutableIntStateOf(1) }
+            val method = METHODS[methodIndex]
+            val customPasses = buildList {
+                if (customZero) add(DataPattern.ZERO)
+                if (customOne) add(DataPattern.ONES)
+                if (custom55) add(DataPattern.ALT55)
+                if (customAA) add(DataPattern.ALTA_A)
+                if (customRandom) add(DataPattern.RANDOM)
+            }.ifEmpty { listOf(DataPattern.RANDOM) }.let { list -> List(repeats) { list }.flatten() }
+
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF65D6AD), secondary = Color(0xFF80CBC4), background = Color(0xFF101416), surface = Color(0xFF1B2326))) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("MERCAN", color = MaterialTheme.colorScheme.primary)
                         Text("Data Shredder", style = MaterialTheme.typography.headlineLarge)
-                        Text("Best-effort file overwrite utility", color = Color.LightGray)
+                        Text("Dosya ve boş alan için kontrollü üzerine yazma", color = Color.LightGray)
+
                         Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("TARGET FILE", color = MaterialTheme.colorScheme.primary); Text(selectedName)
-                            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !running) { Text("Select file") }
+                            Text("SİLME HEDEFİ", color = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                RadioButton(target == TargetMode.FILE, onClick = { if (!running) target = TargetMode.FILE }, enabled = !running)
+                                Text("Dosya")
+                                Spacer(Modifier.width(18.dp))
+                                RadioButton(target == TargetMode.FREE_SPACE, onClick = { if (!running) target = TargetMode.FREE_SPACE }, enabled = !running)
+                                Text("Boş alanı doldur / temizle")
+                            }
+                            if (target == TargetMode.FILE) {
+                                Text(selectedName)
+                                OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !running) { Text("Dosya seç") }
+                            } else {
+                                Text(treeName)
+                                OutlinedButton(onClick = { folderPicker.launch(null) }, enabled = !running) { Text("Dahili depolamada klasör seç") }
+                                Text("Seçilen klasörde geçici dosyalar oluşturulur, seçilen desenlerle yazılır ve işlem sonunda silinir.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                            }
                         } }
-                        Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text("OVERWRITE METHOD", color = MaterialTheme.colorScheme.primary)
-                            PassMode.entries.forEach { item -> Row(Modifier.fillMaxWidth()) {
-                                RadioButton(selected = mode == item, onClick = { if (!running) mode = item }, enabled = !running)
-                                Text(item.label, modifier = Modifier.padding(top = 12.dp))
-                            } }
-                        } }
+
                         Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("PROGRESS", color = MaterialTheme.colorScheme.primary)
+                            Text("SİLME YÖNTEMİ", color = MaterialTheme.colorScheme.primary)
+                            METHODS.forEachIndexed { index, item ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = !customMode && methodIndex == index, onClick = { if (!running) { methodIndex = index; customMode = false } }, enabled = !running)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, style = MaterialTheme.typography.bodyMedium)
+                                        Text(item.note, style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                    }
+                                }
+                            }
+                            Divider()
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                RadioButton(selected = customMode, onClick = { if (!running) customMode = true }, enabled = !running)
+                                Text("Özel yöntem oluştur", color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (customMode) {
+                                Text("Tekrar sırasına göre desenler", style = MaterialTheme.typography.titleSmall)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customZero, { customZero = it }, enabled = !running); Text("Sıfır") }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customOne, { customOne = it }, enabled = !running); Text("Bir") }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customRandom, { customRandom = it }, enabled = !running); Text("Rastgele") }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(custom55, { custom55 = it }, enabled = !running); Text("0x55") }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customAA, { customAA = it }, enabled = !running); Text("0xAA") }
+                                Text("Desen dizisini kaç kez tekrarlasın: $repeats")
+                                Slider(value = repeats.toFloat(), onValueChange = { repeats = it.toInt() }, valueRange = 1f..10f, steps = 8, enabled = !running)
+                                Text("Toplam geçiş: ${customPasses.size}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        } }
+
+                        Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("İŞLEM DURUMU", color = MaterialTheme.colorScheme.primary)
                             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                            Text("${(progress * 100).toInt()}% • ${written / 1048576} MB written")
-                            Text("Elapsed: ${elapsed}s    Speed: $speed")
+                            Text("${(progress * 100).toInt()}% • ${written / 1048576} MB yazıldı")
+                            Text("Süre: ${elapsed}s    Hız: $speed")
                             Text(status)
                             if (detail.isNotBlank()) Text(detail, color = Color.LightGray)
                         } }
+
                         Button(onClick = {
                             val uri = selectedUri
-                            if (uri == null) { status = "Select a file first."; return@Button }
-                            running = true; progress = 0f; written = 0; elapsed = 0; detail = ""; status = "Starting…"
+                            val folder = treeUri
+                            if (target == TargetMode.FILE && uri == null) { status = "Önce bir dosya seçin."; return@Button }
+                            if (target == TargetMode.FREE_SPACE && folder == null) { status = "Önce dahili depolamada bir klasör seçin."; return@Button }
+                            val passes = if (customMode) customPasses else method.passes
+                            val targetMode = target
+                            running = true; progress = 0f; written = 0; elapsed = 0; detail = ""; status = "Hazırlanıyor…"
                             job = lifecycleScope.launch {
                                 val start = System.currentTimeMillis()
                                 val result = withContext(Dispatchers.IO) {
                                     try {
-                                        val pfd = contentResolver.openFileDescriptor(uri, "rw") ?: error("Provider did not open the file for writing.")
-                                        pfd.use { descriptor ->
-                                            val size = descriptor.statSize
-                                            require(size > 0) { "File size is unknown or empty; refusing to overwrite." }
-                                            FileOutputStream(descriptor.fileDescriptor).use { out ->
-                                                val random = SecureRandom(); val buffer = ByteArray(1024 * 1024); var total = 0L
-                                                for (pass in 0 until mode.passes) {
-                                                    var offset = 0L
-                                                    while (offset < size) {
-                                                        if (!isActive) throw kotlinx.coroutines.CancellationException("Cancelled")
-                                                        val count = minOf(buffer.size.toLong(), size - offset).toInt()
-                                                        val randomPass = mode == PassMode.RANDOM || (mode == PassMode.THREE && pass != 1) || (mode == PassMode.SEVEN && pass % 2 == 0)
-                                                        if (randomPass) random.nextBytes(buffer) else java.util.Arrays.fill(buffer, if (mode == PassMode.ONE) 0xFF.toByte() else 0.toByte())
-                                                        out.write(buffer, 0, count); offset += count; total += count
-                                                        withContext(Dispatchers.Main) {
-                                                            written = total; progress = (total.toDouble() / (size.toDouble() * mode.passes)).toFloat().coerceIn(0f, 1f)
-                                                            elapsed = (System.currentTimeMillis() - start) / 1000
-                                                            speed = String.format(Locale.US, "%.2f MB/s", total / 1048576.0 / max(1L, elapsed))
-                                                        }
-                                                    }
-                                                    out.flush()
-                                                }
-                                            }
-                                        }
-                                        "Completed write pass(es)."
-                                    } catch (e: Exception) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
+                                        if (targetMode == TargetMode.FILE) eraseFile(requireNotNull(uri), passes, start)
+                                        else wipeFreeSpace(requireNotNull(folder), passes, start)
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (e: Exception) { "Hata: ${e.message ?: e.javaClass.simpleName}" }
                                 }
                                 status = result
-                                detail = if (result.startsWith("Completed")) "Provider accepted writes; physical NAND-cell erasure is not verifiable." else "No successful completion can be claimed."
-                                if (result.startsWith("Completed")) progress = 1f
+                                detail = when {
+                                    result.startsWith("Tamamlandı") -> "Yazma işlemi tamamlandı; Android depolama denetleyicisinin fiziksel NAND hücrelerini yeniden eşlemediği doğrulanamaz."
+                                    result.startsWith("İptal") -> "İşlem kısmen tamamlanmış olabilir. Kalan geçici dosyaları seçilen klasörde .mercan_shred_ önekiyle kontrol edin."
+                                    else -> "İşlemin tamamlandığı doğrulanamadı. Depolama sağlayıcısı yazmayı reddetmiş olabilir."
+                                }
+                                if (result.startsWith("Tamamlandı")) progress = 1f
                                 running = false
                             }
-                        }, enabled = !running, modifier = Modifier.fillMaxWidth()) { Text("START OVERWRITE") }
-                        OutlinedButton(onClick = { job?.cancel(); running = false; status = "Cancelled. Partial overwrite may have occurred." }, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("CANCEL") }
-                        Text("WARNING: Destructive operation. Back up first. Storage providers may reject writes. Flash wear-leveling and TRIM prevent guarantees of physical erasure.", color = Color(0xFFFFCC80), style = MaterialTheme.typography.bodySmall)
-                        Text("Initial build does not include root mode, free-space wipe, pause/resume, persistent history or TXT reports.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                        }, enabled = !running, modifier = Modifier.fillMaxWidth()) { Text("SİLMEYİ BAŞLAT") }
+                        OutlinedButton(onClick = { job?.cancel(); running = false; status = "İptal edildi. Kısmi yazma gerçekleşmiş olabilir."; }, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("İPTAL ET") }
+
+                        Text("ÖNEMLİ: Boş alan temizleme yalnızca seçtiğiniz klasörün bulunduğu dahili paylaşımlı depolama alanında geçici dosyalarla çalışır. Sistem kararlılığı için en az 512 MB veya toplam kapasitenin %5'i (hangisi büyükse) boş bırakılır. Android uygulamaları tüm fiziksel flash bloklarına erişemez. Wear-leveling, over-provisioning ve TRIM nedeniyle hiçbir yazılım tabanlı dosya üzerine yazma işlemi fiziksel silme garantisi vermez.", color = Color(0xFFFFCC80), style = MaterialTheme.typography.bodySmall)
+                        Text("NIST SP 800-88, NASA ve diğer kurumların medya sanitizasyon yönergeleri tek bir evrensel çok geçişli byte dizisi değildir. Gutmann yöntemi ise eski manyetik disk kodlamaları için tasarlanmıştır; modern flash depolamada 35 geçiş genellikle ek güvence sağlamaz.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun eraseFile(uri: Uri, passes: List<DataPattern>, start: Long): String {
+        val pfd = contentResolver.openFileDescriptor(uri, "rw") ?: error("Dosya yazma için açılamadı.")
+        val size = pfd.use { it.statSize }
+        require(size > 0) { "Dosya boyutu bilinmiyor veya dosya boş; işlem durduruldu." }
+        var total = 0L
+        val expected = size * passes.size
+        passes.forEachIndexed { index, pattern ->
+            currentCoroutineContext().ensureActive()
+            val descriptor = contentResolver.openFileDescriptor(uri, "rw") ?: error("Dosya yeniden açılamadı.")
+            descriptor.use { fd ->
+                FileOutputStream(fd.fileDescriptor).use { out ->
+                    out.channel.position(0)
+                    total += writePass(out, size, pattern) { delta ->
+                        total += delta
+                        publish(total, expected, start)
+                    }
+                    out.fd.sync()
+                }
+            }
+        }
+        return "Tamamlandı: dosyaya ${passes.size} geçiş yazıldı."
+    }
+
+    private suspend fun wipeFreeSpace(uri: Uri, passes: List<DataPattern>, start: Long): String {
+        val treeId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+        require(treeId.startsWith("primary:")) { "Lütfen dahili paylaşımlı depolama üzerindeki bir klasör seçin; SD kart hedefi bu sürümde desteklenmiyor." }
+        val root = DocumentFile.fromTreeUri(this, uri) ?: error("Seçilen klasöre erişilemiyor.")
+        require(root.canWrite()) { "Seçilen klasöre yazma izni yok." }
+        val stats = StatFs(Environment.getExternalStorageDirectory().absolutePath)
+        val reserve = max(512L * 1024 * 1024, stats.totalBytes / 20)
+        val initialFree = stats.availableBytes
+        val targetBytes = (initialFree - reserve).coerceAtLeast(0L)
+        require(targetBytes >= 8L * 1024 * 1024) { "Güvenli sistem boşluğu korununca doldurulabilecek yeterli alan kalmıyor." }
+        val chunkSize = 64L * 1024 * 1024
+        val created = mutableListOf<DocumentFile>()
+        var filled = 0L
+        var totalWritten = 0L
+        val expected = targetBytes * passes.size
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val free = StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
+                val remaining = free - reserve
+                if (remaining < 8L * 1024 * 1024) break
+                val thisSize = min(chunkSize, remaining).coerceAtLeast(0L)
+                if (thisSize < 8L * 1024 * 1024) break
+                val file = root.createFile("application/octet-stream", ".mercan_shred_${System.currentTimeMillis()}_${created.size}.tmp") ?: break
+                created.add(file)
+                try {
+                    passes.forEach { pattern ->
+                        currentCoroutineContext().ensureActive()
+                        val fd = contentResolver.openFileDescriptor(file.uri, "rw") ?: error("Geçici dosya açılamadı.")
+                        fd.use { descriptor ->
+                            FileOutputStream(descriptor.fileDescriptor).use { out ->
+                                out.channel.position(0)
+                                val bytes = writePass(out, thisSize, pattern) { delta ->
+                                    totalWritten += delta
+                                    publish(totalWritten, expected, start)
+                                }
+                                filled = max(filled, bytes)
+                                out.fd.sync()
+                            }
+                        }
+                    }
+                } catch (e: IOException) {
+                    file.delete()
+                    created.remove(file)
+                    if (created.isEmpty()) throw e
+                    break
+                }
+            }
+            require(created.isNotEmpty()) { "Güvenli boşluk sınırına ulaşmadan geçici dosya oluşturulamadı." }
+            val deleted = created.count { it.delete() }
+            return "Tamamlandı: yaklaşık ${filled * created.size / 1048576} MB geçici alan ${passes.size} geçişle yazıldı; ${deleted}/${created.size} geçici dosya silindi. Kalan silinmeyen dosyaları klasörde kontrol edin."
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            // If cancelled or interrupted, leave recoverable files visible rather than silently claiming cleanup.
+        }
+    }
+
+    private fun writePass(out: FileOutputStream, size: Long, pattern: DataPattern, onProgress: (Long) -> Unit): Long {
+        val buffer = ByteArray(1024 * 1024)
+        val random = SecureRandom()
+        var offset = 0L
+        while (offset < size) {
+            val count = min(buffer.size.toLong(), size - offset).toInt()
+            if (pattern == DataPattern.RANDOM) random.nextBytes(buffer)
+            else java.util.Arrays.fill(buffer, pattern.byteValue!!.toByte())
+            out.write(buffer, 0, count)
+            offset += count
+            onProgress(count.toLong())
+        }
+        out.flush()
+        return offset
+    }
+
+    private suspend fun publish(total: Long, expected: Long, start: Long) {
+        withContext(Dispatchers.Main) {
+            written = total
+            progress = (total.toDouble() / expected.coerceAtLeast(1L)).toFloat().coerceIn(0f, 0.99f)
+            elapsed = (System.currentTimeMillis() - start) / 1000
+            speed = String.format(Locale.US, "%.2f MB/s", total / 1048576.0 / max(1L, elapsed))
         }
     }
 }
