@@ -9,9 +9,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download source archive (without Git checkout)
+        run: |
+          curl --fail --location --retry 3 \
+            https://codeload.github.com/OKTAYMERCAN/Mercan-Data-Shredder/zip/refs/heads/main \
+            --output source.zip
+          unzip -q source.zip
+          cp -a Mercan-Data-Shredder-main/. .
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
