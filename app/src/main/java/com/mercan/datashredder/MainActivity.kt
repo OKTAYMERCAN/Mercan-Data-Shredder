@@ -88,11 +88,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs = remember { getSharedPreferences("mercan_settings", MODE_PRIVATE) }
             var themeChoice by remember { mutableStateOf(prefs.getString("theme", "dark") ?: "dark") }
+            var languageChoice by remember { mutableStateOf(prefs.getString("language", "tr") ?: "tr") }
             var rootMode by remember { mutableStateOf(prefs.getBoolean("root_mode", false)) }
             var rootStatus by remember { mutableStateOf("Henüz kontrol edilmedi.") }
             var settingsOpen by remember { mutableStateOf(false) }
             var target by remember { mutableStateOf(TargetMode.FILE) }
             LaunchedEffect(themeChoice) { prefs.edit().putString("theme", themeChoice).apply() }
+            LaunchedEffect(languageChoice) { prefs.edit().putString("language", languageChoice).apply() }
+            fun tx(tr: String, en: String) = if (languageChoice == "en") en else tr
             LaunchedEffect(rootMode) { prefs.edit().putBoolean("root_mode", rootMode).apply() }
             var methodIndex by remember { mutableIntStateOf(1) }
             var customMode by remember { mutableStateOf(false) }
@@ -122,35 +125,34 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilterChip(selected = !settingsOpen, onClick = { settingsOpen = false }, label = { Text("Ana sayfa") })
-                            FilterChip(selected = settingsOpen, onClick = { settingsOpen = true }, label = { Text("Ayarlar") })
+                            FilterChip(selected = !settingsOpen, onClick = { settingsOpen = false }, label = { Text(tx("Ana sayfa", "Home")) })
+                            FilterChip(selected = settingsOpen, onClick = { settingsOpen = true }, label = { Text(tx("Ayarlar", "Settings")) })
                         }
                         if (!settingsOpen) {
-                        Text("MERCAN", color = MaterialTheme.colorScheme.primary)
-                        Text("Data Shredder", style = MaterialTheme.typography.headlineLarge)
-                        Text("Dosya ve boş alan için kontrollü üzerine yazma", color = Color.LightGray)
+                        Text("Mercan Data Shredder", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(tx("Dosya ve boş alan için kontrollü üzerine yazma", "Controlled overwriting for files and free space"), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                         Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("SİLME HEDEFİ", color = MaterialTheme.colorScheme.primary)
+                            Text(tx("SİLME HEDEFİ", "ERASE TARGET"), color = MaterialTheme.colorScheme.primary)
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 RadioButton(target == TargetMode.FILE, onClick = { if (!running) target = TargetMode.FILE }, enabled = !running)
-                                Text("Dosya")
+                                Text(tx("Dosya", "File"))
                                 Spacer(Modifier.width(18.dp))
                                 RadioButton(target == TargetMode.FREE_SPACE, onClick = { if (!running) target = TargetMode.FREE_SPACE }, enabled = !running)
-                                Text("Boş alanı doldur / temizle")
+                                Text(tx("Boş alanı doldur / temizle", "Fill / wipe free space"))
                             }
                             if (target == TargetMode.FILE) {
                                 Text(selectedName)
-                                OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !running) { Text("Dosya seç") }
+                                OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !running) { Text(tx("Dosya seç", "Choose file")) }
                             } else {
                                 Text(treeName)
-                                OutlinedButton(onClick = { folderPicker.launch(null) }, enabled = !running) { Text("Dahili depolamada klasör seç") }
+                                OutlinedButton(onClick = { folderPicker.launch(null) }, enabled = !running) { Text(tx("Dahili depolamada klasör seç", "Choose internal storage folder")) }
                                 Text("Seçilen klasörde geçici dosyalar oluşturulur, seçilen desenlerle yazılır ve işlem sonunda silinir.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                             }
                         } }
 
                         Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("SİLME YÖNTEMİ", color = MaterialTheme.colorScheme.primary)
+                            Text(tx("SİLME YÖNTEMİ", "ERASURE METHOD"), color = MaterialTheme.colorScheme.primary)
                             METHODS.forEachIndexed { index, item ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     RadioButton(selected = !customMode && methodIndex == index, onClick = { if (!running) { methodIndex = index; customMode = false } }, enabled = !running)
@@ -163,10 +165,10 @@ class MainActivity : ComponentActivity() {
                             Divider()
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 RadioButton(selected = customMode, onClick = { if (!running) customMode = true }, enabled = !running)
-                                Text("Özel yöntem oluştur", color = MaterialTheme.colorScheme.primary)
+                                Text(tx("Özel yöntem oluştur", "Create custom method"), color = MaterialTheme.colorScheme.primary)
                             }
                             if (customMode) {
-                                Text("Birleştirilecek hazır yöntemler", style = MaterialTheme.typography.titleSmall)
+                                Text(tx("Birleştirilecek hazır yöntemler", "Preset methods to combine"), style = MaterialTheme.typography.titleSmall)
                                 METHODS.forEachIndexed { index, preset ->
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Checkbox(
@@ -177,23 +179,23 @@ class MainActivity : ComponentActivity() {
                                         Text(preset.name, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
-                                Text("Ek desenler (seçilen yöntemlerin sonuna eklenir)", style = MaterialTheme.typography.titleSmall)
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customZero, { customZero = it }, enabled = !running); Text("Sıfır") }
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customOne, { customOne = it }, enabled = !running); Text("Bir") }
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customRandom, { customRandom = it }, enabled = !running); Text("Rastgele") }
+                                Text(tx("Ek desenler (seçilen yöntemlerin sonuna eklenir)", "Additional patterns (appended to selected methods)"), style = MaterialTheme.typography.titleSmall)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customZero, { customZero = it }, enabled = !running); Text(tx("Sıfır", "Zero")) }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customOne, { customOne = it }, enabled = !running); Text(tx("Bir", "One")) }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customRandom, { customRandom = it }, enabled = !running); Text(tx("Rastgele", "Random")) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(custom55, { custom55 = it }, enabled = !running); Text("0x55") }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(customAA, { customAA = it }, enabled = !running); Text("0xAA") }
-                                Text("Desen dizisini kaç kez tekrarlasın: $repeats")
+                                Text(tx("Desen dizisini kaç kez tekrarlasın: $repeats", "Pattern sequence repeats: $repeats"))
                                 Slider(value = repeats.toFloat(), onValueChange = { repeats = it.toInt() }, valueRange = 1f..10f, steps = 8, enabled = !running)
-                                Text("Toplam geçiş: ${customPasses.size}", style = MaterialTheme.typography.bodySmall)
+                                Text(tx("Toplam geçiş: ${customPasses.size}", "Total passes: ${customPasses.size}"), style = MaterialTheme.typography.bodySmall)
                             }
                         } }
 
                         Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("İŞLEM DURUMU", color = MaterialTheme.colorScheme.primary)
+                            Text(tx("İŞLEM DURUMU", "OPERATION STATUS"), color = MaterialTheme.colorScheme.primary)
                             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                             Text("${(progress * 100).toInt()}% • ${written / 1048576} MB yazıldı")
-                            Text("Süre: ${elapsed}s    Hız: $speed")
+                            Text(tx("Süre: ${elapsed}s    Hız: $speed", "Time: ${elapsed}s    Speed: $speed"))
                             Text(status)
                             if (detail.isNotBlank()) Text(detail, color = Color.LightGray)
                         } }
@@ -224,39 +226,49 @@ class MainActivity : ComponentActivity() {
                                 if (result.startsWith("Tamamlandı")) progress = 1f
                                 running = false
                             }
-                        }, enabled = !running, modifier = Modifier.fillMaxWidth()) { Text("SİLMEYİ BAŞLAT") }
-                        OutlinedButton(onClick = { job?.cancel(); running = false; status = "İptal edildi. Kısmi yazma gerçekleşmiş olabilir."; }, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("İPTAL ET") }
+                        }, enabled = !running, modifier = Modifier.fillMaxWidth()) { Text(tx("SİLMEYİ BAŞLAT", "START ERASURE")) }
+                        OutlinedButton(onClick = { job?.cancel(); running = false; status = "İptal edildi. Kısmi yazma gerçekleşmiş olabilir."; }, enabled = running, modifier = Modifier.fillMaxWidth()) { Text(tx("İPTAL ET", "CANCEL")) }
 
                         Text("ÖNEMLİ: Boş alan temizleme yalnızca seçtiğiniz klasörün bulunduğu dahili paylaşımlı depolama alanında geçici dosyalarla çalışır. Sistem kararlılığı için en az 512 MB veya toplam kapasitenin %5'i (hangisi büyükse) boş bırakılır. Android uygulamaları tüm fiziksel flash bloklarına erişemez. Wear-leveling, over-provisioning ve TRIM nedeniyle hiçbir yazılım tabanlı dosya üzerine yazma işlemi fiziksel silme garantisi vermez.", color = Color(0xFFFFCC80), style = MaterialTheme.typography.bodySmall)
                         Text("NIST SP 800-88, NASA ve diğer kurumların medya sanitizasyon yönergeleri tek bir evrensel çok geçişli byte dizisi değildir. Gutmann yöntemi ise eski manyetik disk kodlamaları için tasarlanmıştır; modern flash depolamada 35 geçiş genellikle ek güvence sağlamaz.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                         } else {
-                            Text("AYARLAR", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(tx("AYARLAR", "SETTINGS"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                            Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(tx("Dil", "Language"), style = MaterialTheme.typography.titleLarge)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = languageChoice == "tr", onClick = { languageChoice = "tr" })
+                                    Text("Türkçe")
+                                    Spacer(Modifier.width(18.dp))
+                                    RadioButton(selected = languageChoice == "en", onClick = { languageChoice = "en" })
+                                    Text("English")
+                                }
+                            } }
                             Card {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("Görünüm", style = MaterialTheme.typography.titleLarge)
+                                    Text(tx("Görünüm", "Appearance"), style = MaterialTheme.typography.titleLarge)
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         RadioButton(selected = themeChoice == "light", onClick = { themeChoice = "light" })
-                                        Text("Açık")
+                                        Text(tx("Açık", "Light"))
                                     }
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         RadioButton(selected = themeChoice == "dark", onClick = { themeChoice = "dark" })
-                                        Text("Koyu")
+                                        Text(tx("Koyu", "Dark"))
                                     }
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         RadioButton(selected = themeChoice == "oled", onClick = { themeChoice = "oled" })
                                         Column {
-                                            Text("OLED siyah")
-                                            Text("Gerçek siyah arka plan; OLED ekranlarda koyu piksel kullanımı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(tx("OLED siyah", "OLED black"))
+                                            Text(tx("Gerçek siyah arka plan; OLED ekranlarda koyu piksel kullanımı.", "True black background for OLED displays."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
                             }
                             Card {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("Root modu (deneysel)", style = MaterialTheme.typography.titleLarge)
+                                    Text(tx("Root modu (deneysel)", "Root mode (experimental)"), style = MaterialTheme.typography.titleLarge)
                                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text("Root erişimini kontrol et")
+                                            Text(tx("Root erişimini kontrol et", "Check root access"))
                                             Text("Açıldığında yalnızca root erişimi denetlenir; depolama bölümlerine yazma veya sanitize komutu çalıştırılmaz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Switch(checked = rootMode, onCheckedChange = { rootMode = it })
@@ -286,7 +298,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Card {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Silme güvenliği", style = MaterialTheme.typography.titleLarge)
+                                    Text(tx("Silme güvenliği", "Erasure safety"), style = MaterialTheme.typography.titleLarge)
                                     Text("• İşlemden önce yedek alın. Yanlış dosya seçimi geri döndürülemez veri kaybına yol açabilir.")
                                     Text("• Çoklu geçişler flash bellekte daha fazla yazma ve aşınma oluşturabilir; daha fazla geçiş otomatik olarak daha güvenli değildir.")
                                     Text("• Dosya üzerine yazma, bulut yedeklerini, uygulama özel alanlarını, mesaj veritabanlarını veya diğer kullanıcı profillerini kapsamaz.")
@@ -294,7 +306,7 @@ class MainActivity : ComponentActivity() {
                                     Text("• İşlem raporu ve doğrulama özelliği bu sürümde henüz bulunmuyor.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Text("Mercan Data Shredder • 1.2.0", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Mercan Data Shredder • 1.0", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
