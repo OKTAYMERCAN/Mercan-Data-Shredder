@@ -6,9 +6,9 @@
 ![Version](https://img.shields.io/badge/version-1.0-blueviolet.svg)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green.svg)
 
-**Mercan Data Shredder** is an Android utility for best-effort file overwriting and selected-folder free-space filling. It is written in Kotlin and uses Jetpack Compose for its interface.
+**Mercan Data Shredder** is an Android utility for best-effort file overwriting and selected-folder free-space filling. It is written in Kotlin and uses Jetpack Compose.
 
-> **Important:** This application does not provide certified or guaranteed sanitization of SSD, eMMC, UFS, SD cards or other flash storage. Read the limitations and warnings below before using it.
+> **Important:** This application does not provide certified or guaranteed sanitization of SSD, eMMC, UFS, SD cards or other flash storage. Read the limitations and warnings before using it.
 
 ## ⬇️ Download
 
@@ -18,23 +18,13 @@ The **v1.0** build is a **debug APK** intended for testing. It is not a producti
 
 ### SHA-256 (v1.0 debug APK)
 
-\`\`\`text
+```text
 b92be72bd733c82f070d4b1c459dfa93820502fa2de665b1a610a8153c573822  app-debug.apk
-\`\`\`
+```
 
-Verify on Linux / macOS:
+Verify on Linux / macOS with `sha256sum -c SHA256SUMS.txt` (macOS alternative: `shasum -a 256 -c SHA256SUMS.txt`).
 
-\`\`\`bash
-sha256sum -c SHA256SUMS.txt
-# macOS alternative:
-shasum -a 256 -c SHA256SUMS.txt
-\`\`\`
-
-Verify on Windows PowerShell:
-
-\`\`\`powershell
-Get-FileHash .\app-debug.apk -Algorithm SHA256
-\`\`\`
+On Windows PowerShell: `Get-FileHash .\app-debug.apk -Algorithm SHA256`.
 
 ## 🚀 Key Features
 
@@ -48,18 +38,18 @@ Get-FileHash .\app-debug.apk -Algorithm SHA256
 * ✅ **Settings:** Light, dark and OLED themes; English and Turkish interface; experimental root-status detection.
 * ✅ **About screen:** Developer attribution, project license, dependency attributions and repository links.
 
-**Method naming note:** Some profiles are explicitly *style* approximations, not certified or exact implementations of the named historical procedures. The Gutmann option is Gutmann-inspired, not a claim of a canonical 35-pass implementation. NIST SP 800-88 is guidance with media-dependent Clear, Purge and Destroy concepts; it should not be interpreted as a universal fixed-pass recipe.
+**Method naming note:** Some profiles are *style* approximations, not certified or exact implementations of the named historical procedures. Gutmann is Gutmann-inspired, not a canonical 35-pass implementation. NIST SP 800-88 is guidance with media-dependent Clear, Purge and Destroy concepts, not a universal fixed-pass recipe.
 
 ## ⚠️ Important warnings and limitations
 
-* **Back up first.** Overwriting is destructive and may permanently destroy the selected data. Verify the selected files and destination before starting.
+* **Back up first.** Overwriting is destructive and may permanently destroy selected data.
 * **No physical flash-cell guarantee.** Wear-leveling, over-provisioning, controller remapping, garbage collection and TRIM can leave old physical NAND pages outside the application's control. Rewriting a logical file does not prove that every previous physical copy has been erased.
 * **Scoped storage applies.** Android permissions and the selected document provider determine which files and folders the app can access. The app cannot erase Android system partitions, other apps' private data or inaccessible storage.
 * **Free-space filling is not device sanitization.** It operates only within the selected accessible folder and cannot cover all unallocated or remapped physical storage.
-* **Root mode is experimental.** The current root check only tests whether \`su\` can report the current identity. It does not run a privileged erase or hardware-sanitization command.
-* **SD cards and flash media:** The app cannot guarantee sanitization of SD cards, eMMC, UFS or SSD media. Use the device manufacturer's supported sanitize/secure-erase procedure or an appropriate hardware-level process when assurance is required.
-* **No certification or audit claim.** This project is a best-effort utility, not a certified data-sanitization product. Do not rely on it as the sole method for regulated, legal, forensic or high-assurance data destruction.
-* **Debug build:** v1.0 is distributed as a debug APK for testing. It is not a production release signature.
+* **Root mode is experimental.** The current root check only tests whether `su` can report the current identity. It does not run a privileged erase or hardware-sanitization command.
+* **SD cards and flash media:** The app cannot guarantee sanitization of SD cards, eMMC, UFS or SSD media. Use a manufacturer-supported sanitize/secure-erase procedure or appropriate hardware-level process when assurance is required.
+* **No certification claim.** This is a best-effort utility, not a certified data-sanitization product. Do not rely on it as the sole method for regulated, legal, forensic or high-assurance destruction.
+* **Debug build:** v1.0 is a debug APK for testing, not a production release signature.
 
 ## 📝 Changelog — v1.0
 
@@ -77,24 +67,20 @@ Get-FileHash .\app-debug.apk -Algorithm SHA256
 
 Requirements: JDK 17, Android SDK 35 and Gradle 8.9 (the CI workflow uses these toolchain versions).
 
-\`\`\`bash
+```bash
 gradle assembleDebug
 gradle assembleRelease
-\`\`\`
+```
 
-Debug APK output:
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-\`\`\`text
-app/build/outputs/apk/debug/app-debug.apk
-\`\`\`
-
-The unsigned release APK is not suitable for distribution until it is signed with the developer's release key.
+The unsigned release APK is not suitable for distribution until signed with the developer's release key.
 
 ## 📄 License and attribution
 
 The application source code is licensed under **GNU General Public License v3.0**. See [LICENSE](LICENSE).
 
-The project uses AndroidX / Jetpack Compose and Kotlin components, which retain their respective upstream licenses (including Apache License 2.0). Third-party dependency licenses are not replaced by the application's GPL-3.0 license.
+AndroidX / Jetpack Compose and Kotlin components retain their respective upstream licenses (including Apache License 2.0). Third-party dependency licenses are not replaced by the application's GPL-3.0 license.
 
 Copyright (C) 2026 Oktay Mercan  
 [Source repository](https://github.com/OKTAYMERCAN/Mercan-Data-Shredder)
