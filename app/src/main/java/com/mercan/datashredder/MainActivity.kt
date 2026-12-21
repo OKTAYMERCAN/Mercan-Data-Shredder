@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                         if (!settingsOpen) {
                         Text("Mercan Data Shredder", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
                         Text(tx("Dosya ve boş alan için kontrollü üzerine yazma", "Controlled overwriting for files and free space"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        StorageInspectorCard()
 
                         Card { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(tx("SİLME HEDEFİ", "ERASE TARGET"), color = MaterialTheme.colorScheme.primary)
