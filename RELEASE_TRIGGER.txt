@@ -1,0 +1,1 @@
+Trigger GitHub Actions to publish Mercan Data Shredder v1.0 debug release.
