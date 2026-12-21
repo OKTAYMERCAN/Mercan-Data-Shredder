@@ -1,0 +1,73 @@
+name: Android v1.0 Debug Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: gradle assembleDebug
+
+      - name: Prepare release files and SHA-256
+        shell: bash
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/debug/*.apk release/app-debug.apk
+          cd release
+          sha256sum app-debug.apk > SHA256SUMS.txt
+          cat > RELEASE-NOTES.md <<'EOF'
+          ## Mercan Data Shredder v1.0 — Debug build
+
+          ### Changelog
+          - Android file selection through Storage Access Framework.
+          - File overwrite and selected-folder free-space filling.
+          - Built-in overwrite profiles and custom profiles.
+          - Progress, bytes written, elapsed time, throughput and cancellation.
+          - Theme and English/Turkish language settings.
+          - Experimental root-status detection and About / license attributions.
+
+          ### Warnings
+          - This is a **debug APK for testing**, not a production-signed build.
+          - Overwriting is destructive. Back up important data first.
+          - Flash wear-leveling, TRIM, over-provisioning and controller remapping prevent guarantees of physical NAND erasure.
+          - Android scoped storage limits access to system and other apps' private data.
+          - Root-status detection does not perform privileged erase operations.
+          - This is not a certified data-sanitization product. Some historical method profiles are style approximations.
+
+          ### SHA-256
+          See \`SHA256SUMS.txt\` and verify with \`sha256sum -c SHA256SUMS.txt\`.
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: \${{ github.token }}
+          GH_REPO: \${{ github.repository }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          gh release create "$REF_NAME" \
+            release/app-debug.apk \
+            release/SHA256SUMS.txt \
+            --title "Mercan Data Shredder $REF_NAME (Debug)" \
+            --notes-file release/RELEASE-NOTES.md
